@@ -1,6 +1,0 @@
-config.json
-state.json
-backups/
-logs/
-node_modules/
-*.log
