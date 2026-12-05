@@ -17,9 +17,10 @@ const LOGS = path.join(TOOL, 'logs');
 const ARGS = process.argv.slice(3);
 const hasFlag = (f) => ARGS.includes(f);
 const optVal = (f) => { const i = ARGS.indexOf(f); return i >= 0 ? ARGS[i + 1] : null; };
-const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const positional = () => ARGS.filter((a) => !a.startsWith('--'));
+const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const nowIso = () => new Date().toISOString();
-const runStamp = () => nowIso().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
+const runStamp = () => nowIso().replace(/[:.]/g, '').replace('T', '_');
 
 function readJson(file, fallback) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
@@ -29,7 +30,7 @@ function writeJson(file, data) {
     fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n', 'utf8');
 }
 function fail(msg) { console.error('error: ' + msg); process.exit(1); }
-function loadState() { return readJson(STATE_FILE, { version: 1, modules: {} }); }
+function loadState() { return readJson(STATE_FILE, { version: 2, modules: {} }); }
 function saveState(s) { writeJson(STATE_FILE, s); }
 
 function requireConfig() {
@@ -98,16 +99,6 @@ function loadDetect(mod) {
     return typeof fn.detect === 'function' ? fn.detect : null;
 }
 
-// ---------- JSON helpers ----------
-
-function asItems(parsed) {
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && typeof parsed === 'object') {
-        for (const v of Object.values(parsed)) if (Array.isArray(v)) return v;
-    }
-    return [];
-}
-
 function diffPaths(a, b, base = '') {
     const out = [];
     const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -127,23 +118,47 @@ function diffPaths(a, b, base = '') {
     return out;
 }
 
-// Surgical text edit: locate the item by id, then flip the flag inside a
-// bounded window. Parsed before/after must differ in exactly one leaf.
 function flipJsonFlag(text, op) {
-    const re = new RegExp('"' + op.idField + '"\\s*:\\s*' + op.id + '\\b');
-    const m = re.exec(text);
+    const parts = Array.isArray(op.path) && op.path.length ? op.path : ['etc', 'stackable'];
+    const flag = parts[parts.length - 1];
+    const lit = (v) => (v === true ? 'true' : v === false ? 'false' : JSON.stringify(v));
+    const from = lit(op.from);
+    const to = lit(op.to);
+    const idRe = new RegExp('"' + (op.idField || 'selfId') + '"\\s*:\\s*' + op.id + '\\b');
+    const m = idRe.exec(text);
     if (!m) return null;
-    const from = op.from === false ? 'false' : JSON.stringify(op.from);
-    const to = op.to === false ? 'false' : JSON.stringify(op.to);
     const window = text.slice(m.index, m.index + 4000);
-    const leaf = new RegExp('"stackable"\\s*:\\s*' + from);
+    const leaf = new RegExp('("' + flag + '"\\s*:\\s*)' + from);
     const hit = leaf.exec(window);
     if (!hit) return null;
-    const at = m.index + hit.index;
-    return text.slice(0, at) + '"stackable": ' + to + text.slice(at + hit[0].length);
+    const valueStart = m.index + hit.index + hit[1].length;
+    return text.slice(0, valueStart) + to + text.slice(valueStart + from.length);
 }
 
-// ---------- operations ----------
+function appendJsonArray(text, key, values) {
+    const re = new RegExp('"' + key + '"\\s*:\\s*\\[');
+    const m = re.exec(text);
+    if (!m) return null;
+    const openAt = m.index + m[0].length;
+    let depth = 1;
+    let inStr = false;
+    let esc = false;
+    let end = -1;
+    for (let i = openAt; i < text.length; i += 1) {
+        const c = text[i];
+        if (inStr) {
+            if (esc) esc = false;
+            else if (c === '\\') esc = true;
+            else if (c === '"') inStr = false;
+        } else if (c === '"') inStr = true;
+        else if (c === '[') depth += 1;
+        else if (c === ']') { depth -= 1; if (depth === 0) { end = i; break; } }
+    }
+    if (end < 0) return null;
+    const inner = text.slice(openAt, end).trim();
+    const fragment = (inner.length ? ', ' : '') + values.join(', ');
+    return { text: text.slice(0, end) + fragment + text.slice(end), fragment };
+}
 
 function markersFor(op) {
     const id = op.blockId;
@@ -169,7 +184,7 @@ function insertBlock(text, op) {
 function removeBlock(text, op) {
     const mk = markersFor(op);
     const a = text.indexOf(mk.open);
-    const b = text.indexOf(mk.close);
+    const b = a < 0 ? -1 : text.indexOf(mk.close, a);
     if (a < 0 || b < 0) return null;
     let end = b + mk.close.length;
     if (text[end] === '\r') end += 1;
@@ -178,14 +193,25 @@ function removeBlock(text, op) {
 }
 
 function countOf(text, needle) {
-    let n = 0, i = 0;
-    for (;;) { const at = text.indexOf(needle, i); if (at < 0) return n; n += 1; i = at + needle.length; }
+    let n = 0;
+    let i = 0;
+    for (;;) {
+        const at = text.indexOf(needle, i);
+        if (at < 0) return n;
+        n += 1;
+        i = at + needle.length;
+    }
 }
+
+function isBinaryOp(op) { return op.kind === 'copy-file'; }
 
 function applyOp(op, mod, ctx, runId, dry, cfg) {
     const abs = ctx.root(op.file);
-    const before = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+    const existed = fs.existsSync(abs);
+    const rawBefore = existed ? fs.readFileSync(abs) : null;
+    const before = rawBefore === null || isBinaryOp(op) ? null : rawBefore.toString('utf8');
     let after = before;
+    let rawAfter = null;
     let skipped = null;
 
     switch (op.kind) {
@@ -194,7 +220,7 @@ function applyOp(op, mod, ctx, runId, dry, cfg) {
         const next = flipJsonFlag(before, op);
         if (next === null) { skipped = 'flag already set or item missing'; break; }
         const diffs = diffPaths(JSON.parse(before), JSON.parse(next));
-        if (diffs.length !== 1 || !/stackable$/.test(diffs[0])) {
+        if (diffs.length !== 1) {
             throw new Error('verification failed, unexpected diff: ' + diffs.join(', '));
         }
         after = next;
@@ -207,10 +233,13 @@ function applyOp(op, mod, ctx, runId, dry, cfg) {
         if (!Array.isArray(list)) { skipped = 'category ' + op.key + ' is not an array'; break; }
         const missing = op.values.filter((v) => !list.includes(v));
         if (!missing.length) { skipped = 'values already present'; break; }
-        const next = JSON.parse(before);
-        next[op.key] = [...next[op.key], ...missing];
-        after = JSON.stringify(next, null, 2) + '\n';
-        if (diffPaths(parsed, next).length !== missing.length) throw new Error('verification failed');
+        const res = appendJsonArray(before, op.key, missing);
+        if (!res) throw new Error('array not found: ' + op.key);
+        const next = JSON.parse(res.text);
+        const expect = JSON.parse(before);
+        expect[op.key] = [...expect[op.key], ...missing];
+        if (JSON.stringify(next) !== JSON.stringify(expect)) throw new Error('verification failed');
+        after = res.text;
         break;
     }
     case 'insert-block': {
@@ -237,42 +266,51 @@ function applyOp(op, mod, ctx, runId, dry, cfg) {
         break;
     }
     case 'add-file': {
-        if (before !== null) { skipped = 'file already exists'; break; }
+        if (before !== null || existed) { skipped = 'file already exists'; break; }
         after = fs.readFileSync(path.join(mod.dir, 'files', op.payload), 'utf8');
         break;
     }
     case 'copy-file': {
-        after = fs.readFileSync(path.join(mod.dir, 'files', op.payload));
+        rawAfter = fs.readFileSync(path.join(mod.dir, 'files', op.payload));
         break;
     }
     default:
         throw new Error('unknown op kind: ' + op.kind);
     }
 
-    const rec = { kind: op.kind, file: op.file, blockId: op.blockId || null, skipped,
-        beforeSha: before === null ? null : sha(before),
-        afterSha: skipped || dry ? (before === null ? null : sha(before)) : sha(after) };
+    const beforeSha = rawBefore === null ? null : sha(rawBefore);
+    const afterSha = skipped || dry
+        ? beforeSha
+        : sha(rawAfter !== null ? rawAfter : Buffer.from(after, 'utf8'));
 
-    if (skipped || dry) return rec;
+    const record = {
+        op: JSON.parse(JSON.stringify(op)),
+        kind: op.kind,
+        file: op.file,
+        skipped: skipped || null,
+        beforeSha,
+        afterSha
+    };
 
-    if (op.kind === 'copy-file') {
-        if (before !== null) backupCopy(runId, op.file, abs, cfg);
-        fs.writeFileSync(abs, after);
-    } else if (after !== before) {
-        if (before !== null) backupCopy(runId, op.file, abs, cfg);
+    if (skipped || dry) return record;
+
+    const changed = rawAfter !== null ? !(rawBefore && rawBefore.equals(rawAfter)) : after !== before;
+    if (changed) {
+        if (existed) backupCopy(runId, op.file, abs, cfg);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, after, 'utf8');
+        if (rawAfter !== null) fs.writeFileSync(abs, rawAfter);
+        else fs.writeFileSync(abs, after, 'utf8');
         if (/\.js$/.test(op.file)) {
             try { execFileSync(process.execPath, ['--check', abs], { stdio: 'pipe' }); }
             catch (err) {
-                if (before !== null) fs.writeFileSync(abs, before, 'utf8'); else fs.unlinkSync(abs);
+                if (existed) fs.writeFileSync(abs, rawBefore); else fs.unlinkSync(abs);
                 throw new Error('syntax check failed for ' + op.file + ' (reverted)');
             }
         }
+        manifestLine(runId, existed ? 'MODIFIED' : 'CREATED', op.file,
+            beforeSha === null ? '-' : beforeSha, afterSha);
     }
-    manifestLine(runId, before === null ? 'CREATED' : 'MODIFIED', op.file,
-        before === null ? '-' : sha(before), sha(after));
-    return rec;
+    return record;
 }
 
 function backupCopy(runId, rel, abs, cfg) {
@@ -286,46 +324,73 @@ function manifestLine(runId, tag, rel, before, after) {
     fs.appendFileSync(path.join(BACKUPS, runId, 'manifest.txt'), tag + ' ' + rel + ' ' + before + ' ' + after + '\n');
 }
 
-function reverseOp(op, mod, ctx, cfg) {
-    const abs = ctx.root(op.file);
-    const current = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
-    if (current !== null && op.afterSha && sha(current) !== op.afterSha) {
-        throw new Error(op.file + ' changed after this patch');
+function pruneEmptyDirs(abs, cfg) {
+    let dir = path.dirname(abs);
+    const stop = [cfg.serverPath, cfg.clientPath].filter(Boolean);
+    while (dir && !stop.includes(dir)) {
+        if (!fs.existsSync(dir) || fs.readdirSync(dir).length) return;
+        fs.rmdirSync(dir);
+        dir = path.dirname(dir);
     }
-    if (op.kind === 'add-file') {
-        if (current !== null) fs.unlinkSync(abs);
-        return 'removed';
-    }
-    if (current === null) throw new Error(op.file + ' is missing');
-    if (op.kind === 'insert-block') {
-        const next = removeBlock(current, op);
-        if (next === null) throw new Error('block markers not found in ' + op.file);
-        fs.writeFileSync(abs, next, 'utf8');
-        return 'block removed';
-    }
-    if (op.kind === 'json-flag') {
-        const back = flipJsonFlag(current, { ...op, from: op.to, to: op.from });
-        if (back === null) throw new Error('flag already reverted in ' + op.file);
-        fs.writeFileSync(abs, back, 'utf8');
-        return 'flag reverted';
-    }
-    if (op.kind === 'json-array-append') {
-        const parsed = JSON.parse(current);
-        const list = parsed[op.key];
-        if (!Array.isArray(list)) throw new Error('category missing');
-        parsed[op.key] = list.filter((v) => !op.values.includes(v));
-        fs.writeFileSync(abs, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
-        return 'values removed';
-    }
-    if (op.kind === 'replace-once' || op.kind === 'replace-all') {
-        if (countOf(current, op.replace) === 0) throw new Error('replacement not found in ' + op.file);
-        fs.writeFileSync(abs, current.split(op.replace).join(op.find), 'utf8');
-        return 'replaced back';
-    }
-    throw new Error('cannot reverse ' + op.kind);
 }
 
-// ---------- commands ----------
+function reverseOp(record, mod, ctx, cfg) {
+    const op = record.op;
+    const abs = ctx.root(op.file);
+    const current = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
+
+    if (current !== null && record.afterSha && sha(current) !== record.afterSha) {
+        throw new Error(op.file + ' changed after this patch (drift)');
+    }
+
+    if (op.kind === 'add-file') {
+        if (current !== null) { fs.unlinkSync(abs); pruneEmptyDirs(abs, cfg); }
+        return 'removed';
+    }
+    if (op.kind === 'copy-file') {
+        if (current === null) return 'already gone';
+        const backup = path.join(BACKUPS, mod.runId || '', 'files', relOf(abs, cfg));
+        if (fs.existsSync(backup)) fs.copyFileSync(backup, abs);
+        else fs.unlinkSync(abs);
+        return 'restored';
+    }
+    if (current === null) throw new Error(op.file + ' is missing');
+
+    const text = current.toString('utf8');
+    let next = null;
+
+    if (op.kind === 'insert-block') {
+        next = removeBlock(text, op);
+        if (next === null) throw new Error('block markers not found in ' + op.file);
+    } else if (op.kind === 'json-flag') {
+        next = flipJsonFlag(text, { ...op, from: op.to, to: op.from });
+        if (next === null) throw new Error('flag already reverted in ' + op.file);
+    } else if (op.kind === 'json-array-append') {
+        const res = appendJsonArray(text, op.key, []);
+        if (!res || res.fragment === '') { next = text; }
+        else {
+            let out = text;
+            for (const v of op.values) {
+                const frag = ', ' + v;
+                const n = countOf(out, frag);
+                if (n === 1) out = out.replace(frag, '');
+            }
+            next = out;
+        }
+    } else if (op.kind === 'replace-once' || op.kind === 'replace-all') {
+        if (countOf(text, op.replace) === 0) throw new Error('replacement not found in ' + op.file);
+        next = text.split(op.replace).join(op.find);
+    } else {
+        throw new Error('cannot reverse ' + op.kind);
+    }
+
+    const buf = Buffer.from(next, 'utf8');
+    if (record.beforeSha && sha(buf) !== record.beforeSha) {
+        throw new Error(op.file + ' did not restore to its pre-patch bytes');
+    }
+    fs.writeFileSync(abs, buf);
+    return 'reversed';
+}
 
 function finish(runId, lines, errors) {
     fs.mkdirSync(LOGS, { recursive: true });
@@ -346,13 +411,23 @@ function cmdInit() {
     }
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl.question('Server folder: ', (s) => {
-        if (!fs.existsSync(path.join(s.trim(), 'config/default.ini'))) { rl.close(); fail('not an L2Solo server'); }
+        const srv = s.trim();
+        if (!fs.existsSync(path.join(srv, 'config/default.ini'))) { rl.close(); fail('not an L2Solo server'); return; }
         rl.question('Client folder (empty to skip): ', (c) => {
             rl.close();
-            writeJson(CONFIG_FILE, { serverPath: path.resolve(s.trim()), clientPath: c.trim() ? path.resolve(c.trim()) : null });
+            writeJson(CONFIG_FILE, { serverPath: path.resolve(srv), clientPath: c.trim() ? path.resolve(c.trim()) : null });
             console.log('configured.');
         });
     });
+}
+
+function lastHashes(entry) {
+    const map = new Map();
+    for (const rec of entry.ops || []) {
+        if (rec.skipped) continue;
+        map.set(rec.file, rec.afterSha);
+    }
+    return map;
 }
 
 function moduleStatus(mod, cfg, st) {
@@ -361,17 +436,14 @@ function moduleStatus(mod, cfg, st) {
     const ctx = makeCtx(mod, cfg, sink);
     let detected = false;
     try { const d = loadDetect(mod); detected = d ? Boolean(d(ctx)) : false; } catch { detected = false; }
-    if (entry) {
-        let drift = false;
-        for (const op of entry.ops) {
-            if (!op.afterSha) continue;
-            const abs = ctx.root(op.file);
-            const cur = fs.existsSync(abs) ? sha(fs.readFileSync(abs, 'utf8')) : null;
-            if (cur !== op.afterSha) { drift = true; break; }
-        }
-        return drift ? 'drift' : 'applied';
+    if (!entry) return detected ? 'applied-untracked' : 'absent';
+    for (const [file, want] of lastHashes(entry)) {
+        if (!want) continue;
+        const abs = ctx.root(file);
+        const cur = fs.existsSync(abs) ? sha(fs.readFileSync(abs)) : null;
+        if (cur !== want) return 'drift';
     }
-    return detected ? 'applied-untracked' : 'absent';
+    return entry.adopted ? 'applied (adopted)' : 'applied';
 }
 
 function cmdStatus() {
@@ -395,7 +467,7 @@ function cmdApply() {
     if (!mods.length) fail('no modules matched');
 
     for (const mod of mods) {
-        if (st.modules[mod.id] && moduleStatus(mod, cfg, st) === 'applied' && !hasFlag('--force')) {
+        if (!dry && st.modules[mod.id] && moduleStatus(mod, cfg, st) === 'applied' && !hasFlag('--force')) {
             lines.push('[' + mod.id + '] already applied');
             continue;
         }
@@ -426,15 +498,18 @@ function cmdApply() {
 function cmdRollback() {
     const cfg = requireConfig();
     const st = loadState();
-    const target = process.argv[3];
+    const all = hasFlag('--all');
+    const target = all ? '--all' : positional()[0];
     if (!target) fail('usage: rollback <moduleId|--all>');
+    const dry = hasFlag('--dry-run');
     const runId = runStamp();
-    const lines = ['rollback ' + runId];
+    const lines = ['rollback ' + runId + (dry ? ' (dry-run)' : '')];
     let errors = 0;
 
-    const ids = target === '--all'
+    const ids = all
         ? Object.keys(st.modules).sort((a, b) => {
-            const ma = loadMods().find((m) => m.id === a), mb = loadMods().find((m) => m.id === b);
+            const ma = loadMods().find((m) => m.id === a);
+            const mb = loadMods().find((m) => m.id === b);
             return (mb?.meta.order ?? 0) - (ma?.meta.order ?? 0);
         })
         : [target];
@@ -443,17 +518,21 @@ function cmdRollback() {
         const entry = st.modules[id];
         const mod = loadMods().find((m) => m.id === id);
         if (!entry || !mod) { lines.push('[' + id + '] not applied'); continue; }
+        if (entry.adopted) {
+            errors += 1;
+            lines.push('[' + id + '] REFUSED: adopted baseline, no pre-patch state recorded');
+            continue;
+        }
         const sink = [];
         const ctx = makeCtx(mod, cfg, sink);
         let failed = null;
-        for (const op of [...entry.ops].reverse()) {
-            if (op.skipped) continue;
-            try { lines.push('  ' + id + ': ' + reverseOp(op, mod, ctx, cfg) + '  ' + op.file); }
+        for (const rec of [...entry.ops].reverse()) {
+            if (rec.skipped) continue;
+            try { lines.push('  ' + id + ': ' + reverseOp(rec, { ...mod, runId: entry.runId }, ctx, cfg) + '  ' + rec.file); }
             catch (err) { failed = err.message; break; }
         }
         if (failed) { errors += 1; lines.push('[' + id + '] ROLLBACK ABORTED: ' + failed); continue; }
-        delete st.modules[id];
-        saveState(st);
+        if (!dry) { delete st.modules[id]; saveState(st); }
         lines.push('[' + id + '] rolled back');
     }
     finish(runId, lines, errors);
@@ -462,7 +541,7 @@ function cmdRollback() {
 function cmdAdopt() {
     const cfg = requireConfig();
     const st = loadState();
-    const id = process.argv[3];
+    const id = positional()[0];
     const mod = loadMods().find((m) => m.id === id);
     if (!mod) fail('unknown module: ' + id);
     const sink = [];
@@ -470,13 +549,13 @@ function cmdAdopt() {
     const ops = loadEdits(mod, ctx);
     const records = ops.map((op) => {
         const abs = ctx.root(op.file);
-        const cur = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
-        return { kind: op.kind, file: op.file, blockId: op.blockId || null,
+        const cur = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
+        return { op: JSON.parse(JSON.stringify(op)), kind: op.kind, file: op.file,
             skipped: 'adopted', beforeSha: cur === null ? null : sha(cur), afterSha: cur === null ? null : sha(cur) };
     });
-    st.modules[id] = { appliedAt: nowIso(), runId: 'adopt', ops: records };
+    st.modules[id] = { appliedAt: nowIso(), runId: 'adopt', adopted: true, ops: records };
     saveState(st);
-    console.log('adopted ' + id + ' (' + records.length + ' ops recorded as baseline)');
+    console.log('adopted ' + id + ' (' + records.length + ' ops recorded as baseline; rollback disabled for it)');
 }
 
 function cmdDoctor() {
