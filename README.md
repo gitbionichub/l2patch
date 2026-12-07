@@ -52,7 +52,7 @@ node l2patch.js doctor
 | 20 | `party-full-buff` | server | Adds an adaptive full buff for the whole party to the admin menu |
 | 30 | `teleport-to-bot` | server | Adds `.gotobot <name>` / `.gtb <name>` |
 | 40 | `bot-professions` | server | Bots know their real class and the classes they take at 40 and 76 |
-| 50 | `admin-mana-potions` | server | Adds mana potions to the admin shop |
+| 50 | `admin-shop-supplies` | server | Adds mana potions to the admin shop |
 
 Client-side patches (`etcitemgrp.dat` for the stack counter) are not modules yet; the `target: "client"` field is reserved for them.
 
