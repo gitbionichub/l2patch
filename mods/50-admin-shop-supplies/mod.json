@@ -1,0 +1,6 @@
+{
+  "id": "admin-shop-supplies",
+  "title": "Admin shop: mana potions and clan level items in Supplies",
+  "order": 50,
+  "target": "server"
+}
