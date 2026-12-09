@@ -1,0 +1,6 @@
+{
+  "id": "boss-teleports",
+  "title": "Raid boss teleports from level 50",
+  "order": 60,
+  "target": "server"
+}

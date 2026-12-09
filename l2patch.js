@@ -266,8 +266,15 @@ function applyOp(op, mod, ctx, runId, dry, cfg) {
         break;
     }
     case 'add-file': {
-        if (before !== null || existed) { skipped = 'file already exists'; break; }
-        after = fs.readFileSync(path.join(mod.dir, 'files', op.payload), 'utf8');
+        // A payload states what the file should contain, not merely that it
+        // should exist: a changed payload refreshes the stale copy on disk.
+        const payload = fs.readFileSync(path.join(mod.dir, 'files', op.payload));
+        if (existed) {
+            if (rawBefore.equals(payload)) { skipped = 'already up to date'; break; }
+            rawAfter = payload;
+            break;
+        }
+        after = payload.toString('utf8');
         break;
     }
     case 'copy-file': {
@@ -343,16 +350,14 @@ function reverseOp(record, mod, ctx, cfg) {
         throw new Error(op.file + ' changed after this patch (drift)');
     }
 
-    if (op.kind === 'add-file') {
-        if (current !== null) { fs.unlinkSync(abs); pruneEmptyDirs(abs, cfg); }
-        return 'removed';
-    }
-    if (op.kind === 'copy-file') {
-        if (current === null) return 'already gone';
-        const backup = path.join(BACKUPS, mod.runId || '', 'files', relOf(abs, cfg));
-        if (fs.existsSync(backup)) fs.copyFileSync(backup, abs);
-        else fs.unlinkSync(abs);
-        return 'restored';
+    if (op.kind === 'add-file' || op.kind === 'copy-file') {
+        // A backup exists exactly when the file predates the first patch, so it
+        // decides between restoring the original and removing a file we made.
+        const origin = record.originRunId || mod.runId || '';
+        const backup = path.join(BACKUPS, origin, 'files', relOf(abs, cfg));
+        if (fs.existsSync(backup)) { fs.copyFileSync(backup, abs); return 'restored'; }
+        if (current !== null) { fs.unlinkSync(abs); pruneEmptyDirs(abs, cfg); return 'removed'; }
+        return 'already gone';
     }
     if (current === null) throw new Error(op.file + ' is missing');
 
@@ -435,7 +440,12 @@ function moduleStatus(mod, cfg, st) {
     const sink = [];
     const ctx = makeCtx(mod, cfg, sink);
     let detected = false;
-    try { const d = loadDetect(mod); detected = d ? Boolean(d(ctx)) : false; } catch { detected = false; }
+    let hasDetect = false;
+    try {
+        const d = loadDetect(mod);
+        hasDetect = typeof d === 'function';
+        detected = hasDetect ? Boolean(d(ctx)) : false;
+    } catch { detected = false; }
     if (!entry) return detected ? 'applied-untracked' : 'absent';
     for (const [file, want] of lastHashes(entry)) {
         if (!want) continue;
@@ -443,6 +453,10 @@ function moduleStatus(mod, cfg, st) {
         const cur = fs.existsSync(abs) ? sha(fs.readFileSync(abs)) : null;
         if (cur !== want) return 'drift';
     }
+    // The journal only covers files it wrote. A module whose payload changed,
+    // or whose marker an update removed, reports drift so a plain apply
+    // repairs it without --force.
+    if (!entry.adopted && hasDetect && !detected) return 'drift';
     return entry.adopted ? 'applied (adopted)' : 'applied';
 }
 
@@ -489,7 +503,22 @@ function cmdApply() {
             } catch (err) { failed = err.message; break; }
         }
         if (failed) { errors += 1; lines.push('[' + mod.id + '] FAILED: ' + failed); continue; }
-        if (!dry) { st.modules[mod.id] = { appliedAt: nowIso(), runId, ops: records }; saveState(st); }
+        if (!dry) {
+            // Re-running a module must not forget files it patched earlier:
+            // untouched records are kept, replaced ones inherit the run that
+            // first saw the file, so rollback still restores the true original.
+            const previous = st.modules[mod.id]?.ops || [];
+            const prevRun = st.modules[mod.id]?.runId || runId;
+            const touched = new Set(records.filter((r) => !r.skipped).map((r) => r.file));
+            for (const rec of records) {
+                if (rec.skipped) continue;
+                const old = previous.find((p) => p.file === rec.file);
+                rec.originRunId = (old && (old.originRunId || prevRun)) || runId;
+            }
+            const kept = previous.filter((p) => !touched.has(p.file));
+            st.modules[mod.id] = { appliedAt: nowIso(), runId, ops: [...kept, ...records] };
+            saveState(st);
+        }
         lines.push('[' + mod.id + '] ok');
     }
     finish(runId, lines, errors);
