@@ -1,4 +1,40 @@
 # Changelog
+## 2026-12-09 — server `c31c7c0`
+
+**Core**
+
+- `add-file` is a content claim, not a one-shot create: a payload that differs
+  from the file on disk refreshes it, with a backup taken first.
+- Rollback of `add-file` / `copy-file` restores the original bytes when the file
+  predated the patch, and removes it when the patch created it.
+- A module whose own `detect()` reports "not in effect" is now `drift`, so a
+  plain `apply` repairs it without `--force`.
+- Re-running a module merges its journal instead of replacing it: records for
+  files it did not touch this run are kept, and replaced records inherit
+  `originRunId` so rollback still finds the true original.
+
+**Modules**
+
+- `60-boss-teleports` — admin page of raid boss teleports, level 50 and up.
+  95 bosses in four ten-level bands. Split across pages because C4 caps
+  NpcHtmlMessage at 8192 characters.
+
+**Tools**
+
+- `tools/gen-boss-teleports.js` — rebuilds the pages from the server's NPC and
+  spawn data. Join key is `spawn.selfId === npc.selfId`; grand bosses come from
+  `c4_raid_bosses.json → locations`.
+- `tools/fix-core.js` — applies the four core fixes above to an older
+  `l2patch.js`. Idempotent, `--check` to preview.
+
+**Found in this build**
+
+- Page links carry no `.html` suffix: the resolver appends it.
+- `-h` in a bypass is stripped by the client, not the server.
+- `playerWarehouseSlots` above 1000 silently falls back to 300.
+- `ClanAllianceRepository.raisePlayerClanToFour` needs 1 400 000 SP, item 3874,
+  and a `clan_alliance_quests` row with `stage: "completed"` — the item alone is
+  not enough, and the error message does not say which condition failed.
 
 Server revisions refer to commits in [pmbstyle/L2Solo](https://github.com/pmbstyle/L2Solo).
 
