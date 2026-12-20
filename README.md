@@ -63,6 +63,7 @@ effect — a stale payload counts as drift.
 | 40 | `bot-professions` | server | Bots know their real class and the classes they take at 40 and 76 |
 | 50 | `admin-shop-supplies` | server | Adds mana potions and clan level items to Supplies > Arrows |
 | 60 | `boss-teleports` | server | Adds an admin page of raid boss teleports, level 50 and up |
+| 70 | `ru-chat` | client | Russian chat fonts for the C4 client: four data files, no DLL |
 
 Client-side patches (`etcitemgrp.dat` for the stack counter) are not modules yet; the
 `target: "client"` field is reserved for them.

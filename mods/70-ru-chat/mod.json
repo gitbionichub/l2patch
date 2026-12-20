@@ -1,0 +1,7 @@
+{
+  "id": "ru-chat",
+  "title": "Russian chat for the C4 client",
+  "order": 70,
+  "target": "client",
+  "testedAgainst": "c31c7c0"
+}

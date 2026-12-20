@@ -1,4 +1,23 @@
 # Changelog
+
+## 2026-12-20 — server `c31c7c0`
+
+**Modules**
+
+- `70-ru-chat` — first client-target module. Ships `localization.ini`,
+  `smallfont-r.gly`, `largefont-r.gly` and `systextures/L2Font-r.utx`. The ini
+  keeps its English slot and points it at `L2Font-r.*`; logos, the minimap and
+  the world map stay on `L2Font-e.*`. No DLL, so the client keeps its stock input
+  path: Cyrillic renders, typing depends on the glyph tables matching the
+  keyboard codes. Verified: byte-exact payload transfer, byte-exact rollback of
+  the binary `.utx` too.
+
+**Known core limitation**
+
+- `add-file` writes a new file through `payload.toString('utf8')`, so creating a
+  file from a binary payload would corrupt it. `copy-file` is safe and handles
+  both create and replace, which is why the client module uses only `copy-file`.
+  
 ## 2026-12-09 — server `c31c7c0`
 
 **Core**
