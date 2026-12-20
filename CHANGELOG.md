@@ -2,6 +2,19 @@
 
 ## 2026-12-20 — server `c31c7c0`
 
+**Provenance**
+
+- l2patch and its seven modules were written in one working session between the
+  maintainer and an AI assistant (DeepSeek V4.1 Flash via AITUNNEL). The
+  assistant produced the engine, modules, tooling and documentation; the
+  maintainer reviewed and applied every change and set the scope of each module.
+  The build-specific findings listed below (NpcHtml 8192-character cap,
+  `admin-teleport` being a bypass rather than a chat command,
+  `playerWarehouseSlots` silently capped at 1000, `bot_life_state` carrying no
+  `classId`) came out of the same session and are the reason several modules look
+  the way they do.
+
+
 **Modules**
 
 - `70-ru-chat` — first client-target module. Ships `localization.ini`,

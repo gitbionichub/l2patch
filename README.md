@@ -164,6 +164,18 @@ over.
 
 See `CHANGELOG.md` for the server revision each module set was verified on.
 
+## Credits
+
+l2patch was developed in collaboration with an AI assistant (DeepSeek V4.1 Flash,
+reachable through the AITUNNEL gateway), in a long working session with the
+maintainer. The assistant wrote the engine and modules, ran checks against a
+clone of the server, and produced the documentation; every change was reviewed
+and applied by the maintainer, who designed the modules and decided what the
+patch should do.
+
+The bug report that led to the upstream `p_damage_shield` fix in L2Solo
+(`Attack.js`, `BackgroundResolver.js`) came out of the same session.
+
 ## License
 
 Apache-2.0. See `LICENSE`.
