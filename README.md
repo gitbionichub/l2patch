@@ -176,6 +176,10 @@ patch should do.
 The bug report that led to the upstream `p_damage_shield` fix in L2Solo
 (`Attack.js`, `BackgroundResolver.js`) came out of the same session.
 
+The tool is Apache-2.0, copyright the maintainer. L2Solo and NodeL2 are separate
+projects by other authors; their sources are only read, never modified or
+redistributed here.
+
 ## License
 
 Apache-2.0. See `LICENSE`.
