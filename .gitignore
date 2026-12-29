@@ -4,3 +4,4 @@ backups/
 logs/
 node_modules/
 *.log
+*.bak
