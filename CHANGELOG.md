@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-12-29 — server `c31c7c0`
+
+**Modules**
+
+- `90-ru-speech` — bots speak Russian. Adds `ru` to `BotDialogueStyle.js`,
+  registers the `speech/ru.json` catalog plus Russian command aliases and the
+  `ru-RU` locale in `BotSpeechLanguage.js`, adds `ru` to the launcher language
+  list (`config.cjs`, `renderer/app.js`), and writes `speechLanguage = ru` under
+  `[BotPopulation]` in `config/local.ini`. Eight operations; `files/ru.json`
+  (1059 keys) is copied before the code hooks because `BotSpeechLanguage.js`
+  requires it at load time.
+
+**Tools**
+
+- `tools/verify-ru-speech.js` — checks the `ru-speech` anchors against the
+  current server sources before `apply`.
+
+**Found in this build**
+
+- `BotSpeechLanguage.js` falls back to English for a missing key, so a partial
+  `ru.json` is safe, but the file must exist before the module loads.
+- The launcher test `launcher/test/core.test.cjs` pins the language list to
+  `['en','pt','fr','es']`; adding `ru` makes it fail. Expected, cosmetic.
+- The upstream `pt.json` catalog contains machine-translation errors
+  (`I don't know the count.` → `Não conheço o conde.`), so the Russian catalog
+  was translated from the English keys instead.
+
 ## 2026-12-26 — server `c31c7c0`
 
 **Modules**

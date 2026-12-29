@@ -65,17 +65,20 @@ effect — a stale payload counts as drift.
 | 60 | `boss-teleports` | server | Adds an admin page of raid boss teleports, level 20 and up (7 level bands) |
 | 70 | `ru-chat` | client | Russian chat fonts for the C4 client: four data files, no DLL |
 | 80 | `clan-join-bot` | server | Adds `.clan <name>` to join any online bot into your clan |
+| 90 | `ru-speech` | server | Makes bots speak Russian: chat replies, speech catalog and the launcher language |
 
-Client-side patches (`etcitemgrp.dat` for the stack counter) are not modules yet; the
-`target: "client"` field is reserved for them.
+Client-side patches use `target: "client"`; `70-ru-chat` is the first one. The
+`etcitemgrp.dat` stack-counter patch is not a module yet.
 
 ## Tools
 
 | Script | Purpose |
 | --- | --- |
-| `tools/gen-boss-teleports.js <server>` | Rebuilds the boss teleport pages from the server's own NPC and spawn data. Run it after an update that adds or moves raid bosses; `--min-level 60` changes the cut-off |
+| `tools/gen-boss-teleports.js <server>` | Rebuilds the boss teleport pages from the server's own NPC and spawn data. Run it after an update that adds or moves raid bosses; `--min-level N` changes the cut-off (default 20) |
 | `tools/fix-core.js` | One-time repair of an older `l2patch.js`: `add-file` refreshes stale payloads, rollback restores what was overwritten, `status` reports payload drift. Idempotent, `--check` to preview |
 | `tools/set-clan-level.js <clan> <level>` | Set a clan's level directly in the DB (bypasses the alliance-quest path). One-time operation: `--dry-run` to preview, `--root` to override the server folder. Stop the server and back up the DB first |
+| `tools/bot-plans.js [--min N] [--max N] [--csv]` | Read-only report of every bot's class and future professions (20/40/76) in a level range, using the server's own progression modules |
+| `tools/verify-ru-speech.js <server>` | Checks the `ru-speech` anchors in the server sources before `apply` |
 
 Module 60 depends on a generated payload. If `mods/60-boss-teleports/files/` is empty, run
 the generator before `apply`.

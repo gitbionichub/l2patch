@@ -1,0 +1,6 @@
+{
+  "id": "ru-speech",
+  "title": "Russian for bot speech (templates, model replies, launcher option)",
+  "order": 90,
+  "target": "server"
+}
