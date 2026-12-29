@@ -1,0 +1,4 @@
+# предпросмотр:
+node tools/set-clan-level.js 1Clan1 5 --dry-run
+# реальная запись (сервер остановлен, БД скопирована):
+node tools/set-clan-level.js 1Clan1 5

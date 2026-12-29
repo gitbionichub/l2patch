@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-26 — server `c31c7c0`
+
+**Modules**
+
+- `80-clan-join-bot` — adds `.clan <name>` command to join any online bot into your clan.
+  The bot must be visible (hot) via `.gotobot` first. Static shopkeepers are excluded
+  with a friendly error. The bot is accepted automatically (no manual response needed).
+  This module reuses the existing clan invite pipeline (`ClanInviteService.accept`) and
+  integrates with the clan leader's invite privilege (`CP_CL_JOIN_CLAN`).
+- `60-boss-teleports` — extended from level 50+ to level 20+. Regenerated the pages with
+  `tools/gen-boss-teleports.js --min-level 20`: now 191 bosses across 7 level bands
+  (20-29, 30-39, 40-49, 50-59, 60-69, 70-79, 80+) instead of 95 across 4. The 50+ pages
+  are byte-identical to before. The generator default `--min-level` is now 20 so a plain
+  re-run keeps the full set.
+
+**Found in this build**
+
+- `.clan` command hook in `Speak.js` inserted before `.botstatus`.
+- `BotClanJoin.js` bypass handler added to `World/Generics/NpcBypasses/`.
+
+**Tools**
+
+- `tools/set-clan-level.js` — set a clan's level directly in the DB, bypassing the
+  alliance-quest path (quest stage + 1 400 000 SP + item 3874). Resolves the server root
+  from `config.json` (or `--root`), looks up the clan by name or id, and writes
+  `UPDATE clans SET level = ? WHERE id = ?`. One-time operation, not part of the apply
+  cycle: `--dry-run` previews, the server should be stopped and the DB backed up before a
+  real write. Note: `clans.level` is `notnull`, so this is the only direct lever — the
+  standard path's three conditions are not enforced by the column.
+
 ## 2026-12-20 — server `c31c7c0`
 
 **Provenance**

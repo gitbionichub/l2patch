@@ -22,10 +22,10 @@ const flagNumber = (name, fallback) => {
     const i = args.indexOf(name);
     return i >= 0 && args[i + 1] ? Number(args[i + 1]) : fallback;
 };
-const MIN_LEVEL = flagNumber('--min-level', 50);
+const MIN_LEVEL = flagNumber('--min-level', 20);
 const ROOT = args.find((a) => !a.startsWith('--') && !/^\d+$/.test(a));
 if (!ROOT) {
-    console.error('usage: node gen-boss-teleports.js <serverRoot> [--min-level 50]');
+    console.error('usage: node gen-boss-teleports.js <serverRoot> [--min-level 20]');
     process.exit(1);
 }
 

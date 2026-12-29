@@ -62,8 +62,9 @@ effect — a stale payload counts as drift.
 | 30 | `teleport-to-bot` | server | Adds `.gotobot <name>` / `.gtb <name>` |
 | 40 | `bot-professions` | server | Bots know their real class and the classes they take at 40 and 76 |
 | 50 | `admin-shop-supplies` | server | Adds mana potions and clan level items to Supplies > Arrows |
-| 60 | `boss-teleports` | server | Adds an admin page of raid boss teleports, level 50 and up |
+| 60 | `boss-teleports` | server | Adds an admin page of raid boss teleports, level 20 and up (7 level bands) |
 | 70 | `ru-chat` | client | Russian chat fonts for the C4 client: four data files, no DLL |
+| 80 | `clan-join-bot` | server | Adds `.clan <name>` to join any online bot into your clan |
 
 Client-side patches (`etcitemgrp.dat` for the stack counter) are not modules yet; the
 `target: "client"` field is reserved for them.
@@ -74,6 +75,7 @@ Client-side patches (`etcitemgrp.dat` for the stack counter) are not modules yet
 | --- | --- |
 | `tools/gen-boss-teleports.js <server>` | Rebuilds the boss teleport pages from the server's own NPC and spawn data. Run it after an update that adds or moves raid bosses; `--min-level 60` changes the cut-off |
 | `tools/fix-core.js` | One-time repair of an older `l2patch.js`: `add-file` refreshes stale payloads, rollback restores what was overwritten, `status` reports payload drift. Idempotent, `--check` to preview |
+| `tools/set-clan-level.js <clan> <level>` | Set a clan's level directly in the DB (bypasses the alliance-quest path). One-time operation: `--dry-run` to preview, `--root` to override the server folder. Stop the server and back up the DB first |
 
 Module 60 depends on a generated payload. If `mods/60-boss-teleports/files/` is empty, run
 the generator before `apply`.
@@ -114,6 +116,8 @@ there is no pre-patch state to return to. Rollback reports
 ```
 node l2patch.js status     # which modules lost their changes
 node l2patch.js apply      # repair them, one command
+
+Get-ChildItem backups | Sort-Object Name -Descending | Select-Object -Skip 3 | Remove-Item -Recurse
 ```
 
 An update usually reverts data files and deletes untracked modules. `status` reports this as
@@ -166,20 +170,11 @@ See `CHANGELOG.md` for the server revision each module set was verified on.
 
 ## Credits
 
-l2patch was developed in collaboration with an AI assistant (DeepSeek V4.1 Flash,
-reachable through the AITUNNEL gateway), in a long working session with the
-maintainer. The assistant wrote the engine and modules, ran checks against a
-clone of the server, and produced the documentation; every change was reviewed
-and applied by the maintainer, who designed the modules and decided what the
-patch should do.
+l2patch was developed in collaboration with an AI assistant (DeepSeek V4.1 Flash, reachable through the AITUNNEL gateway), in a long working session with the maintainer. The assistant wrote the engine and modules, ran checks against a clone of the server, and produced the documentation; every change was reviewed and applied by the maintainer, who designed the modules and decided what the patch should do.
 
-The bug report that led to the upstream `p_damage_shield` fix in L2Solo
-(`Attack.js`, `BackgroundResolver.js`) came out of the same session.
+The bug report that led to the upstream p_damage_shield fix in L2Solo (Attack.js, BackgroundResolver.js) came out of the same session.
 
-The tool is Apache-2.0, copyright the maintainer. L2Solo and NodeL2 are separate
-projects by other authors; their sources are only read, never modified or
-redistributed here.
+The tool is Apache-2.0, copyright the maintainer. L2Solo and NodeL2 are separate projects by other authors; their sources are only read, never modified or redistributed here.
 
 ## License
-
-Apache-2.0. See `LICENSE`.
+Apache-2.0. See LICENSE.

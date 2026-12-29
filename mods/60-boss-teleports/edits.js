@@ -13,6 +13,9 @@ const path = require('path');
 
 const PAGES = [
     'teleport-bosses.html',
+    'teleport-bosses-20.html',
+    'teleport-bosses-30.html',
+    'teleport-bosses-40.html',
     'teleport-bosses-50.html',
     'teleport-bosses-60.html',
     'teleport-bosses-70.html',
