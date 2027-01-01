@@ -4,12 +4,14 @@ chcp 65001 >nul
 title l2patch - установка
 cd /d "%~dp0"
 
+set "OUT=%~dp0._apply.out"
+set "ST=%~dp0._status.out"
+
 echo ============================================================
 echo   l2patch - установка патча для L2Solo
 echo ============================================================
 echo.
 
-rem --- 1. проверки окружения -------------------------------------------
 > "%~dp0._wtest" echo x 2>nul
 if not exist "%~dp0._wtest" goto readonly
 del "%~dp0._wtest" >nul 2>&1
@@ -23,7 +25,6 @@ for /f "delims=" %%V in ('node -v') do set "NODEVER=%%V"
 echo [1/4] Node.js %NODEVER% - ok
 echo.
 
-rem --- 2. пути ----------------------------------------------------------
 if not exist "config.json" goto firstrun
 node -e "const fs=require('fs');var c={};try{c=require('./config.json')}catch(e){process.exit(1)}process.exit(c.serverPath&&fs.existsSync(c.serverPath)&&c.clientPath&&fs.existsSync(c.clientPath)?0:1)" >nul 2>&1
 if errorlevel 1 goto staleconfig
@@ -32,7 +33,6 @@ echo       Папки меняются так: удалите config.json и з�
 echo.
 goto run
 
-rem --- 3. первая настройка ----------------------------------------------
 :firstrun
 echo [2/4] Первый запуск. Нужны две папки, путь лучше без кириллицы.
 echo.
@@ -59,30 +59,109 @@ if errorlevel 1 goto initfail
 echo   Настройки сохранены в config.json
 echo.
 
-rem --- 4. применение -----------------------------------------------------
 :run
 echo [3/4] Проверка модулей...
 node l2patch.js doctor
 if errorlevel 1 goto doctorfail
 echo.
 echo [4/4] Применяю патч...
-node l2patch.js apply
-if errorlevel 1 goto applyfail
+node l2patch.js apply > "%OUT%" 2>&1
+set "RC=%ERRORLEVEL%"
+type "%OUT%"
 echo.
-echo Состояние после установки:
+findstr /c:"FAILED:" "%OUT%" >nul 2>&1
+if not errorlevel 1 goto somefail
+goto verdict
+
+:somefail
+echo ============================================================
+echo   Не применилась часть модулей.
+echo ============================================================
+echo.
+findstr /c:"FAILED:" "%OUT%"
+echo.
+echo   Остальные модули при этом на месте, сервер остаётся рабочим.
+echo   Код возврата apply: %RC%
+goto failtail
+
+:verdict
+node l2patch.js status > "%ST%" 2>&1
+type "%ST%"
+echo.
+set "BAD="
+findstr /c:" drift" "%ST%" >nul
+if not errorlevel 1 set "BAD=1"
+findstr /c:"absent" "%ST%" >nul
+if not errorlevel 1 set "BAD=1"
+if defined BAD goto leftover
+findstr /c:"applied-untracked" "%ST%" >nul
+if not errorlevel 1 goto untracked
+goto allok
+
+:leftover
+echo ============================================================
+echo   Патч применён не полностью.
+echo ============================================================
+echo.
+echo   drift - файл изменён после патча, absent - патча в файлах нет.
+findstr /c:" drift" "%ST%"
+findstr /c:"absent" "%ST%"
+echo.
+goto failtail
+
+:untracked
+echo ============================================================
+echo   Патч на месте.
+echo ============================================================
+echo.
+echo   applied-untracked значит: правка в файлах есть, проверка её видит,
+echo   но журнал l2patch её не помнит. Так бывает, когда патч ставили из
+echo   другой папки: файлы уже правлены, а state.json здесь новый.
+echo.
+echo   Пока не отмечено, всё работает, но rollback этих модулей не
+echo   сработает, и каждый запуск будет проверять их заново.
+echo.
+set "ANS="
+set /p "ANS=  Отметить их как уже применённые, чтобы статус стал чистым? y/n: "
+if /i not "%ANS%"=="y" goto untrackedno
+echo.
+for /f "tokens=1,*" %%A in ('type "%ST%"') do call :adopt "%%A" "%%B"
+echo.
+echo   Стало:
 node l2patch.js status
 echo.
+echo ============================================================
+echo   Готово. Патч на месте, журнал заполнен.
+echo ============================================================
+echo.
+goto cleanup
+
+:untrackedno
+echo.
+echo   Оставляю как есть. Патч при этом работает.
+echo.
+echo ============================================================
+echo   Готово. Патч на месте.
+echo ============================================================
+echo.
+goto cleanup
+
+:allok
 echo ============================================================
 echo   Готово. Патч применён.
 echo ============================================================
 echo.
+goto cleanup
+
+:cleanup
 echo   Повторный запуск install.bat безопасен: уже применённое
 echo   пропускается, изменённое перезаписывается свежим.
 echo   После каждого обновления сервера запускайте install.bat снова.
 echo.
+if exist "%OUT%" del "%OUT%" >nul 2>&1
+if exist "%ST%" del "%ST%" >nul 2>&1
 goto done
 
-rem --- 5. ветки ошибок ---------------------------------------------------
 :badserver
 echo.
 echo   [!!] В папке "%SRV%" нет файла config\default.ini,
@@ -129,14 +208,6 @@ goto failtail
 :doctorfail
 echo.
 echo   [!!] Проверка модулей не прошла, патч не применялся.
-echo        Если в config.json нет пути к клиенту, удалите его.
-goto failtail
-
-:applyfail
-echo.
-echo   [!!] Патч применён не полностью.
-echo.
-node l2patch.js status
 goto failtail
 
 :failtail
@@ -147,6 +218,8 @@ if defined LAST echo   Последние строки журнала "%LAST%":
 if defined LAST echo   ------------------------------------------------------------
 if defined LAST powershell -NoProfile -Command "Get-Content -LiteralPath 'logs/%LAST%' -Tail 20" 2>nul
 if defined LAST echo   ------------------------------------------------------------
+if exist "%OUT%" del "%OUT%" >nul 2>&1
+if exist "%ST%" del "%ST%" >nul 2>&1
 echo.
 echo   Что делать:
 echo     - прочитать сообщения выше;
@@ -207,4 +280,12 @@ exit /b 1
 :done
 echo Нажмите любую клавишу, чтобы закрыть окно.
 pause >nul
+exit /b 0
+
+:adopt
+if /i not "%~2"=="applied-untracked" goto adoptend
+node l2patch.js adopt "%~1" >nul 2>&1
+if errorlevel 1 echo   [!!] не удалось отметить %~1
+if not errorlevel 1 echo   отмечен: %~1
+:adoptend
 exit /b 0
