@@ -34,24 +34,60 @@ const OUTDIR = path.join(__dirname, '..', 'mods', '60-boss-teleports', 'files');
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+// `kind: "Boss"` is not a boss flag in this data set. L2Solo reuses it for the
+// oversized regular monsters of Cruma Tower (12056 Dicor, 12057 Validus,
+// 12058 Susceptor, 12059 Perum, 12060 Premo) and for Orfen's adds (12170
+// Raikel, 12172 Riba, 12173 Riba Iren), so a kind test pulls plain mobs and
+// epic guards into the level bands. The reliable markers are:
+//   template.raidBoss === true  the raid boss tables
+//   template.grandBoss === true the epic bosses in the npcs list of
+//                               c4_grand_bosses.json
+//   template.grandBossOwnerId   an add of an epic boss: never a teleport target
+//   EXTRA                       epics this build ships without any flag
+// Name and level are taken from the first record that has them, in the file
+// order below, so a rebuild stays byte-stable for every entry that survives.
 const NPC_FILES = [
     'data/Npcs/c4_raid_bosses.json',
     'data/Npcs/c4_low_level_raid_bosses.json',
     'data/Npcs/npcs.json'
 ];
-const bosses = new Map();
-for (const rel of NPC_FILES) {
+const GRAND_FILE = 'data/RaidBoss/c4_grand_bosses.json';
+const EXTRA = new Map([[12211, { name: 'Antharas', level: 70 }]]);
+
+const readRecords = (rel) => {
     const arr = readJson(path.join(ROOT, rel));
-    if (!Array.isArray(arr)) continue;
-    for (const entry of arr) {
-        const t = entry && entry.template;
-        if (!t) continue;
-        const id = Number(entry.selfId ?? entry.id);
-        const level = Number(t.level);
-        if (!Number.isFinite(id) || !Number.isFinite(level)) continue;
-        if (t.raidBoss !== true && String(t.kind || '').toLowerCase() !== 'boss') continue;
-        if (!bosses.has(id)) bosses.set(id, { id, name: String(t.name || ('npc ' + id)), level });
-    }
+    return Array.isArray(arr) ? arr.filter((e) => e && e.template) : [];
+};
+
+const sources = [];
+for (const rel of NPC_FILES) sources.push(...readRecords(rel));
+const grandNpcs = readJson(path.join(ROOT, GRAND_FILE));
+if (grandNpcs && Array.isArray(grandNpcs.npcs)) {
+    sources.push(...grandNpcs.npcs.filter((e) => e && e.template));
+}
+
+const bossIds = new Set();
+const minionIds = new Set();
+for (const entry of sources) {
+    const t = entry.template;
+    const id = Number(entry.selfId ?? entry.id);
+    if (!Number.isFinite(id)) continue;
+    if (t.grandBossOwnerId !== undefined && t.grandBossOwnerId !== null) minionIds.add(id);
+    if (t.raidBoss === true || t.grandBoss === true) bossIds.add(id);
+}
+for (const id of minionIds) bossIds.delete(id);
+for (const id of EXTRA.keys()) bossIds.add(id);
+
+const bosses = new Map();
+for (const entry of sources) {
+    const t = entry.template;
+    const id = Number(entry.selfId ?? entry.id);
+    const level = Number(t.level);
+    if (!Number.isFinite(id) || !Number.isFinite(level) || !bossIds.has(id) || bosses.has(id)) continue;
+    bosses.set(id, { id, name: String(t.name || ('npc ' + id)), level });
+}
+for (const [id, extra] of EXTRA) {
+    if (bossIds.has(id) && !bosses.has(id)) bosses.set(id, { id, name: extra.name, level: extra.level });
 }
 
 const coords = new Map();
@@ -78,7 +114,7 @@ if (fs.existsSync(spawnDir)) {
     }
 }
 
-const grand = readJson(path.join(ROOT, 'data', 'RaidBoss', 'c4_grand_bosses.json'));
+const grand = grandNpcs;
 if (grand && grand.locations) {
     for (const [key, value] of Object.entries(grand.locations)) {
         take(Number(key), Array.isArray(value) ? value[0] : null);

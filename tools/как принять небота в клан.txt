@@ -1,0 +1,27 @@
+ИД альта
+
+cd G:\Games\La2SoloServer
+node -e "const D=require('better-sqlite3');const db=new D('tmp/nodel2.sqlite',{readonly:true});console.log(db.prepare('SELECT id,name,username,level,clanId,isOnline FROM characters WHERE name=?').get('ИМЯ_АЛЬТА'))"
+
+Если хотите сразу список всех «не ботов»
+
+node -e "const D=require('better-sqlite3');const db=new D('tmp/nodel2.sqlite',{readonly:true});console.log(db.prepare('SELECT id,name,username,level,clanId FROM characters WHERE username NOT LIKE ? ORDER BY id').all('bot%'))"
+
+Потом проставить клан
+
+node -e "const D=require('better-sqlite3');const db=new D('tmp/nodel2.sqlite');console.log(db.prepare('UPDATE characters SET clanId=?, clanPrivileges=0 WHERE id=?').run(КЛАН_ID, АЛЬТ_ID))"
+
+Проверка, что подставились именно ваши числа, а не чужие:
+
+node -e "const D=require('better-sqlite3');const db=new D('tmp/nodel2.sqlite',{readonly:true});console.log(db.prepare('SELECT id,name,clanId FROM characters WHERE id IN (?,?)').all(ЛИДЕР_ID, АЛЬТ_ID))"
+
+
+Порядок:
+
+Остановить сервер, забэкапить базу.
+Узнать id:
+cd G:\Games\La2SoloServer
+node -e "const D=require('better-sqlite3');const db=new D('tmp/nodel2.sqlite');console.log(db.prepare('SELECT id,name,level,clanId FROM characters WHERE clanId IS NOT NULL AND clanId<>0').all())"
+Проставить альту ваш clanId:
+node -e "const D=require('better-sqlite3');const db=new D('tmp/nodel2.sqlite');console.log(db.prepare('UPDATE characters SET clanId=?, clanPrivileges=0 WHERE id=?').run(КЛАН_ID, АЛЬТ_ID))"
+Запустить сервер и зайти альтом

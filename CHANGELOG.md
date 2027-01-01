@@ -1,5 +1,36 @@
 # Changelog
 
+## 2027-01-01 — server `a09aef1`
+
+**Modules**
+
+- `60-boss-teleports` — the 40-49 page no longer lists plain monsters and epic
+  guards. Dropped: `Premo` (12060), `Validus` (12057), `Dicor` (12056) and
+  `Perum` (12059), the oversized Cruma Tower mobs that `npcs.json` marks
+  `kind: "Boss"` without a `raidBoss` flag, plus `Susceptor` (12058), an add of
+  Core, and `Raikel` (12170), `Riba` (12172), `Riba Iren` (12173), the adds of
+  Orfen. 191 bosses in 7 bands become 183; the 40-49 band drops from 41 to 33
+  and the menu count follows. The other pages are byte-identical.
+
+**Tools**
+
+- `tools/gen-boss-teleports.js` — selects by `template.raidBoss` / `grandBoss`
+  instead of `kind`, drops every id that carries `grandBossOwnerId`, and reads
+  the `npcs` list of `c4_grand_bosses.json` so the epic bosses stay in. Name and
+  level still come from the first record in `NPC_FILES` order, so every
+  surviving line keeps its position and its label. `EXTRA` holds the epics this
+  build ships without any flag.
+
+**Found in this build**
+
+- `kind: "Boss"` is a size flag, not a boss flag: 12056-12060 and 12170-12173
+  are ordinary monsters rendered large in Cruma Tower and Orfen's lair, which is
+  why 8 of the 41 entries in the 40-49 band were not bosses.
+- `Orfen's Handmaiden` (10420) is a raid boss in its own right in
+  `data/Npcs/c4_raid_bosses.json` and stays on the page. The look-alike
+  `Handmaiden Of Orfen` (717) is an unrelated level-48 monster. `Premo Prime`
+  (10394, level 38) is the only raid boss whose name contains "Premo".
+
 ## 2026-12-29 — server `c31c7c0`
 
 **Modules**
@@ -70,7 +101,6 @@
   `playerWarehouseSlots` silently capped at 1000, `bot_life_state` carrying no
   `classId`) came out of the same session and are the reason several modules look
   the way they do.
-
 
 **Modules**
 
